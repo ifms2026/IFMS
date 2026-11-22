@@ -25,6 +25,7 @@ public enum Permission {
   USER_PROFILE_UPDATE("Cập nhật hồ sơ (Avatar, SĐT, Địa chỉ)"),
   USER_PIN_UPDATE("Thiết lập hoặc đổi mã PIN giao dịch"),
   NOTIFICATION_VIEW("Xem thông báo biến động số dư / lương"),
+  CHATBOT_USE("Sử dụng trợ lý ảo hỏi đáp về hệ thống"),
 
   // ================================================================
   // 2. IAM & SECURITY (Admin only)

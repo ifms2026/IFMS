@@ -238,6 +238,16 @@ app:
       # Thử lần lượt khi model chính quá tải (503/5xx), bị giới hạn (429) hoặc không còn cấp cho key (404)
       fallback-models: ${GEMINI_FALLBACK_MODELS:gemini-flash-lite-latest}
 
+  # ── Trợ lý ảo (RAG chatbot — hỏi đáp về cách dùng hệ thống) ───────
+  # Dùng chung API key / base-url với app.ai.gemini ở trên.
+  # provider=mock trả câu trả lời mẫu, dùng khi demo offline hoặc hết quota free tier.
+  chatbot:
+    enabled: ${CHATBOT_ENABLED:true}
+    provider: ${CHATBOT_PROVIDER:gemini}
+    max-calls-per-user-per-day: ${CHATBOT_MAX_CALLS_PER_DAY:50}
+    embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
+    top-k: ${CHATBOT_TOP_K:8}
+
   # ── Cache TTL per cache name ─────────────────────────────────────
   cache:
     system-config-ttl-ms: ${SYSTEM_CONFIG_CACHE_TTL_MS:86400000} # 24h — configs change rarely

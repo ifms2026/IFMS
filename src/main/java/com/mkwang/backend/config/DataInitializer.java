@@ -74,6 +74,7 @@ public class DataInitializer implements CommandLineRunner {
     private final UserSecuritySettingsRepository userSecuritySettingsRepository;
     private final PasswordEncoder               passwordEncoder;
     private final org.springframework.core.env.Environment environment;
+    private final com.mkwang.backend.modules.chatbot.service.ChatbotIngestService chatbotIngestService;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
@@ -157,6 +158,7 @@ public class DataInitializer implements CommandLineRunner {
         initProjects();
         ensureActiveDemoPhase();
         normalizeProjectPhaseStatuses();
+        initChatbotKnowledgeBase();
 
         log.info("╔══════════════════════════════════════════╗");
         log.info("║   ✅  DataInitializer completed OK       ║");
@@ -215,6 +217,7 @@ public class DataInitializer implements CommandLineRunner {
                 Permission.USER_PROFILE_UPDATE,
                 Permission.USER_PIN_UPDATE,
                 Permission.NOTIFICATION_VIEW,
+                Permission.CHATBOT_USE,
                 Permission.WALLET_VIEW_SELF,
                 Permission.WALLET_DEPOSIT,
                 Permission.WALLET_WITHDRAW,
@@ -232,6 +235,7 @@ public class DataInitializer implements CommandLineRunner {
                 Permission.USER_PROFILE_UPDATE,
                 Permission.USER_PIN_UPDATE,
                 Permission.NOTIFICATION_VIEW,
+                Permission.CHATBOT_USE,
                 Permission.WALLET_VIEW_SELF,
                 Permission.WALLET_DEPOSIT,
                 Permission.WALLET_WITHDRAW,
@@ -255,6 +259,7 @@ public class DataInitializer implements CommandLineRunner {
                 Permission.USER_PROFILE_UPDATE,
                 Permission.USER_PIN_UPDATE,
                 Permission.NOTIFICATION_VIEW,
+                Permission.CHATBOT_USE,
                 Permission.WALLET_VIEW_SELF,
                 Permission.WALLET_DEPOSIT,
                 Permission.WALLET_WITHDRAW,
@@ -281,6 +286,7 @@ public class DataInitializer implements CommandLineRunner {
                 Permission.USER_PROFILE_UPDATE,
                 Permission.USER_PIN_UPDATE,
                 Permission.NOTIFICATION_VIEW,
+                Permission.CHATBOT_USE,
                 Permission.WALLET_VIEW_SELF,
                 Permission.WALLET_DEPOSIT,
                 Permission.WALLET_WITHDRAW,
@@ -308,6 +314,7 @@ public class DataInitializer implements CommandLineRunner {
                 Permission.USER_PROFILE_UPDATE,
                 Permission.USER_PIN_UPDATE,
                 Permission.NOTIFICATION_VIEW,
+                Permission.CHATBOT_USE,
                 Permission.WALLET_VIEW_SELF,
                 Permission.WALLET_DEPOSIT,
                 Permission.WALLET_WITHDRAW,
@@ -336,6 +343,7 @@ public class DataInitializer implements CommandLineRunner {
                 Permission.USER_PROFILE_UPDATE,
                 Permission.USER_PIN_UPDATE,
                 Permission.NOTIFICATION_VIEW,
+                Permission.CHATBOT_USE,
                 Permission.WALLET_VIEW_SELF,
                 Permission.WALLET_DEPOSIT,
                 Permission.WALLET_WITHDRAW,
@@ -570,6 +578,26 @@ public class DataInitializer implements CommandLineRunner {
         }
     }
 
+
+    // =========================================================
+    // 7. CHATBOT KNOWLEDGE BASE (RAG — self-authored docs, embedded on first startup only)
+    // =========================================================
+    private void initChatbotKnowledgeBase() {
+        log.info("── Seeding chatbot knowledge base ...");
+        if (chatbotIngestService.hasData()) {
+            log.info("   🤖 Chatbot knowledge base already populated, skipping.");
+            return;
+        }
+        try {
+            int count = chatbotIngestService.reindexForStartup();
+            log.info("   🤖 Chatbot knowledge base indexed: {} chunks", count);
+        } catch (Exception e) {
+            // Never let a flaky/unconfigured embedding provider take down the whole startup —
+            // same "feature quietly disables itself" convention as the AI receipt-scan module.
+            log.warn("   🤖 Chatbot knowledge base indexing failed, feature will be degraded until "
+                    + "/admin/chatbot/reindex is run manually: {}", e.getMessage());
+        }
+    }
 
     // =========================================================
     // 6. EXPENSE CATEGORIES (System defaults)
