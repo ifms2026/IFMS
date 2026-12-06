@@ -247,6 +247,11 @@ app:
     max-calls-per-user-per-day: ${CHATBOT_MAX_CALLS_PER_DAY:50}
     embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
     top-k: ${CHATBOT_TOP_K:8}
+    # Separate (lighter/faster) model from app.ai.gemini.model: grounded single-turn Q&A over a
+    # short retrieved context doesn't need the heavier model, and on the free tier the heavier
+    # model's latency for a several-KB prompt (~30-40s) regularly blew past app.ai.timeout-ms.
+    chat-model: ${CHATBOT_CHAT_MODEL:gemini-flash-lite-latest}
+    chat-fallback-models: ${CHATBOT_CHAT_FALLBACK_MODELS:gemini-flash-latest,gemini-3.5-flash}
 
   # ── Cache TTL per cache name ─────────────────────────────────────
   cache:

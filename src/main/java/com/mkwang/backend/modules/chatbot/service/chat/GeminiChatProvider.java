@@ -6,22 +6,26 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Generates chat replies with the Gemini API (generateContent, free-text). Uses the same API
- * key / base-url / model-fallback convention as {@code GeminiReceiptExtractor}.
+ * Generates chat replies with the Gemini API (generateContent, free-text). Shares the API key /
+ * base-url with {@code GeminiReceiptExtractor} but uses its own (lighter/faster) model list —
+ * grounded single-turn Q&amp;A over a short retrieved context doesn't need a heavier model, and on
+ * the free tier a heavier model's latency for a several-KB prompt regularly exceeded the timeout.
  * <p>
  * The persona and anti-leak rules below are the only thing standing between this feature and
  * accidentally revealing what's running underneath it — the frontend never mentions a model or
@@ -73,8 +77,8 @@ public class GeminiChatProvider implements ChatProvider {
             RestClient.Builder restClientBuilder,
             @Value("${app.ai.gemini.base-url}") String baseUrl,
             @Value("${app.ai.gemini.api-key:}") String apiKey,
-            @Value("${app.ai.gemini.model}") String model,
-            @Value("${app.ai.gemini.fallback-models:}") List<String> fallbackModels,
+            @Value("${app.chatbot.chat-model}") String model,
+            @Value("${app.chatbot.chat-fallback-models:}") List<String> fallbackModels,
             @Value("${app.ai.timeout-ms}") long timeoutMs) {
         this.apiKey = apiKey;
         this.models = new ArrayList<>();
@@ -83,14 +87,22 @@ public class GeminiChatProvider implements ChatProvider {
                 .filter(m -> !m.isEmpty() && !this.models.contains(m))
                 .forEach(this.models::add);
 
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofMillis(Math.min(timeoutMs, 10_000)));
+        // JdkClientHttpRequestFactory (java.net.http.HttpClient) instead of the legacy
+        // SimpleClientHttpRequestFactory (HttpURLConnection): the chat endpoint's responses are
+        // large (thinking models) and chunked-transfer, which HttpURLConnection's content-type
+        // resolution mishandles — it was surfacing as a binary application/octet-stream body
+        // that Jackson can't parse, forcing every call through the full fallback chain.
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(Math.min(timeoutMs, 10_000)))
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofMillis(timeoutMs));
 
         this.restClient = restClientBuilder
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .build();
     }
 
@@ -119,11 +131,18 @@ public class GeminiChatProvider implements ChatProvider {
         String userTurn = (context == null || context.isBlank())
                 ? "Thông tin tham khảo: (không tìm thấy nội dung liên quan)\n\nCâu hỏi: " + question
                 : "Thông tin tham khảo:\n" + context + "\n\nCâu hỏi: " + question;
+        // The lighter chat model follows the system prompt's language-matching rule loosely on
+        // its own (it tended to answer in Vietnamese even for clearly English questions) — a
+        // short, explicit per-turn reminder fixes that reliably where the system prompt alone
+        // didn't.
+        if (looksEnglish(question)) {
+            userTurn += "\n\n(Answer in English.)";
+        }
         contents.add(Map.of("role", "user", "parts", List.of(Map.of("text", userTurn))));
 
-        // No maxOutputTokens cap: this model reserves part of that budget for internal "thinking"
-        // tokens before producing visible text, and a low cap here truncated/garbled real replies
-        // in testing. GeminiReceiptExtractor has the same omission and works fine.
+        // No maxOutputTokens cap: see class-level note on the chat-model choice — the configured
+        // model here is a non-"thinking" flash-lite model, so there's no hidden token budget to
+        // collide with a cap; GeminiReceiptExtractor has the same omission for its own model.
         Map<String, Object> body = Map.of(
                 "system_instruction", Map.of("parts", List.of(Map.of("text", SYSTEM_PROMPT))),
                 "contents", contents,
@@ -148,6 +167,10 @@ public class GeminiChatProvider implements ChatProvider {
             } catch (ResourceAccessException e) {
                 lastError = "timeout";
                 log.warn("[Chatbot][Gemini] Model {} network error / timeout — trying next model", candidate);
+            } catch (RestClientException e) {
+                lastError = "client error: " + e.getMessage();
+                log.warn("[Chatbot][Gemini] Model {} response parsing failed ({}) — trying next model",
+                        candidate, e.getMessage());
             }
         }
         log.warn("[Chatbot][Gemini] All models failed {} (last: {})", models, lastError);
@@ -173,5 +196,14 @@ public class GeminiChatProvider implements ChatProvider {
 
     private static String truncate(String s) {
         return s == null || s.length() <= 500 ? s : s.substring(0, 500) + "…";
+    }
+
+    /** Same heuristic as {@code MockChatProvider}: no Vietnamese diacritics => treat as English. */
+    private static boolean looksEnglish(String text) {
+        return !text.isBlank() && text.codePoints().noneMatch(cp -> {
+            char c = (char) cp;
+            return "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ"
+                    .indexOf(Character.toLowerCase(c)) >= 0;
+        });
     }
 }
